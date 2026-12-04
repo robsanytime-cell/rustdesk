@@ -21,11 +21,14 @@ object AnytimeRemoteHelp {
     private const val TAG = "AnytimeRemoteHelp"
 
     fun handle(context: Context, intent: Intent?, startSharing: () -> Unit) {
-        if (intent?.action != ACTION_REMOTE_HELP) return
-        val username = intent.getStringExtra(EXTRA_USERNAME).orEmpty().take(40)
-        intent.action = null // only once, not again on rotation/recreate
+        val request: Intent = intent ?: return
+        if (request.action != ACTION_REMOTE_HELP) return
+        val username: String = (request.getStringExtra(EXTRA_USERNAME) ?: "").take(40)
+        request.setAction(null) // only once, not again on rotation/recreate
         // Same as pressing "Start service": Android asks "Start now", then the app's own screen finishes starting.
-        if (!MainService.isReady) runCatching(startSharing).onFailure { Log.e(TAG, "couldn't start sharing", it) }
+        if (!MainService.isReady) {
+            try { startSharing() } catch (e: Exception) { Log.e(TAG, "couldn't start sharing", e) }
+        }
         thread(name = "anytime-remote-help") {
             // The ID can take a moment to be ready on a fresh install.
             var id = ""
