@@ -470,11 +470,26 @@ jobs:
           fi
           # build flutter
           pushd flutter
-          # Maven Central sometimes answers "429 Too Many Requests" to busy GitHub runners: wait and try again.
-          for try in 1 2 3; do
+          # Maven Central often answers "429 Too Many Requests" to busy GitHub runners (it failed run #4). Fetch from
+          # Google's copy of Maven Central instead, and still retry with longer waits.
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/anytime-mirror.gradle <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def useMirror = { repos ->
+            repos.withType(MavenArtifactRepository).configureEach { r ->
+              if (r.url.toString().startsWith('https://repo.maven.apache.org') || r.url.toString().startsWith('https://repo1.maven.org')) {
+                r.url = mirror
+              }
+            }
+          }
+          beforeSettings { settings -> useMirror(settings.pluginManagement.repositories) }
+          settingsEvaluated { settings -> useMirror(settings.dependencyResolutionManagement.repositories) }
+          allprojects { p -> useMirror(p.buildscript.repositories); useMirror(p.repositories) }
+          GRADLE
+          for try in 1 2 3 4; do
             flutter build apk "--${{ env.reltype }}" --target-platform android-arm64,android-arm && break
-            [ "$try" = 3 ] && exit 1
-            echo "Build failed (try $try), retrying in $((try * 90)) s"; sleep $((try * 90))
+            [ "$try" = 4 ] && exit 1
+            echo "Build failed (try $try), retrying in $((try * 120)) s"; sleep $((try * 120))
           done
           popd
           mkdir -p signed-apk
