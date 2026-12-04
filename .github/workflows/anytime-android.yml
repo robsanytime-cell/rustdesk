@@ -470,7 +470,12 @@ jobs:
           fi
           # build flutter
           pushd flutter
-          flutter build apk "--${{ env.reltype }}" --target-platform android-arm64,android-arm
+          # Maven Central sometimes answers "429 Too Many Requests" to busy GitHub runners: wait and try again.
+          for try in 1 2 3; do
+            flutter build apk "--${{ env.reltype }}" --target-platform android-arm64,android-arm && break
+            [ "$try" = 3 ] && exit 1
+            echo "Build failed (try $try), retrying in $((try * 90)) s"; sleep $((try * 90))
+          done
           popd
           mkdir -p signed-apk
           mv ./flutter/build/app/outputs/flutter-apk/app-${{ env.reltype }}.apk signed-apk/rustdesk-${{ env.VERSION }}-universal${{ env.suffix }}.apk
