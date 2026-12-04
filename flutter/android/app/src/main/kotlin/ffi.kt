@@ -26,6 +26,7 @@ object FFI {
     external fun setCodecInfo(info: String)
     external fun getLocalOption(key: String): String
     external fun getBuildinOption(key: String): String
+    external fun getMyId(): String
     external fun onClipboardUpdate(clips: ByteBuffer)
     external fun isServiceClipboardEnabled(): Boolean
     external fun setDocumentLogsEnabled(enabled: Boolean)

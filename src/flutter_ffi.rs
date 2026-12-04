@@ -3162,6 +3162,15 @@ pub mod server_side {
         return env.new_string(res).unwrap_or_default().into_raw();
     }
 
+    /// Anytime Solutions: the box's RustDesk ID, so "Remote help" can send it to the owner.
+    #[no_mangle]
+    pub unsafe extern "system" fn Java_ffi_FFI_getMyId(env: JNIEnv, _class: JClass) -> jstring {
+        #[allow(unused_mut)]
+        let mut env = env;
+        let res = super::main_get_my_id();
+        return env.new_string(res).unwrap_or_default().into_raw();
+    }
+
     #[no_mangle]
     pub unsafe extern "system" fn Java_ffi_FFI_getBuildinOption(
         env: JNIEnv,

@@ -251,6 +251,13 @@ class MainActivity : FlutterActivity() {
             _rdClipboardManager = RdClipboardManager(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             FFI.setClipboardManager(_rdClipboardManager!!)
         }
+        AnytimeRemoteHelp.handle(this, intent) { requestMediaProjection() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        AnytimeRemoteHelp.handle(this, intent) { requestMediaProjection() }
     }
 
     override fun onDestroy() {
