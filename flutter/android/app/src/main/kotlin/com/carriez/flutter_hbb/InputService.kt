@@ -477,6 +477,8 @@ class InputService : AccessibilityService() {
                 return
             } else if (tryHandlePowerKeyEvent(event)) {
                 return
+            } else if (tryHandleTvRemoteKeyEvent(event)) {
+                return
             }
         }
 
@@ -543,6 +545,25 @@ class InputService : AccessibilityService() {
                 return false
             }
         }
+    }
+
+    // Anytime Solutions: TV boxes are driven by a remote (arrows + OK), not by touch, and an accessibility service
+    // can't inject key events. Android 13+ lets it press the D-pad instead, so the laptop's arrow keys, Enter and
+    // Esc work like the box's remote.
+    private fun tryHandleTvRemoteKeyEvent(event: KeyEventAndroid): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return false
+        val action = when (event.keyCode) {
+            KeyEventAndroid.KEYCODE_DPAD_UP -> GLOBAL_ACTION_DPAD_UP
+            KeyEventAndroid.KEYCODE_DPAD_DOWN -> GLOBAL_ACTION_DPAD_DOWN
+            KeyEventAndroid.KEYCODE_DPAD_LEFT -> GLOBAL_ACTION_DPAD_LEFT
+            KeyEventAndroid.KEYCODE_DPAD_RIGHT -> GLOBAL_ACTION_DPAD_RIGHT
+            KeyEventAndroid.KEYCODE_DPAD_CENTER, KeyEventAndroid.KEYCODE_ENTER,
+            KeyEventAndroid.KEYCODE_NUMPAD_ENTER -> GLOBAL_ACTION_DPAD_CENTER
+            KeyEventAndroid.KEYCODE_ESCAPE -> GLOBAL_ACTION_BACK
+            else -> return false
+        }
+        if (event.action == KeyEventAndroid.ACTION_DOWN) performGlobalAction(action)
+        return true
     }
 
     private fun tryHandlePowerKeyEvent(event: KeyEventAndroid): Boolean {
