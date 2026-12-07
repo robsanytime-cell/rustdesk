@@ -3212,4 +3212,45 @@ pub mod server_side {
             log::error!("Failed to sync input service state: {}", e);
         }
     }
+
+    /// Anytime Solutions: does this box already have its own permanent RustDesk password?
+    #[no_mangle]
+    pub unsafe extern "system" fn Java_ffi_FFI_anytimeHasPassword(_env: JNIEnv, _class: JClass) -> jboolean {
+        if config::APP_DIR.read().unwrap().is_empty() {
+            return jboolean::from(false);
+        }
+        jboolean::from(crate::ui_interface::is_local_permanent_password_set())
+    }
+
+    /// Anytime Solutions: unattended help like AnyDesk. Sets this box's own permanent password (when not empty) and
+    /// accepts connections by password only, so the owner connects without the customer pressing Accept.
+    /// Returns false if the password couldn't be set (the box then keeps asking Accept).
+    #[no_mangle]
+    pub unsafe extern "system" fn Java_ffi_FFI_anytimeUnattended(
+        env: JNIEnv,
+        _class: JClass,
+        password: JString,
+    ) -> jboolean {
+        let mut env = env;
+        if config::APP_DIR.read().unwrap().is_empty() {
+            return jboolean::from(false);
+        }
+        let password: String = match env.get_string(&password) {
+            Ok(p) => p.into(),
+            Err(_) => return jboolean::from(false),
+        };
+        if !password.is_empty() && !super::main_set_permanent_password_with_result(password) {
+            log::warn!("Anytime: setting the box password reported no change");
+        }
+        if !crate::ui_interface::is_local_permanent_password_set() {
+            return jboolean::from(false);
+        }
+        for (key, value) in [("verification-method", "use-permanent-password"), ("approve-mode", "password")] {
+            if let Err(e) = super::main_set_option(key.to_owned(), value.to_owned()) {
+                log::error!("Anytime: couldn't set {}: {}", key, e);
+                return jboolean::from(false);
+            }
+        }
+        jboolean::from(true)
+    }
 }

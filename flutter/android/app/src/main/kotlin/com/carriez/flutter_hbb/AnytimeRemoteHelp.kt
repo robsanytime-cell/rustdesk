@@ -3,6 +3,9 @@ package com.carriez.flutter_hbb
 // Anytime Solutions: "Remote help" from the Hub. The Hub opens this app with ACTION_REMOTE_HELP and the customer's
 // TV username. We start sharing at once (the customer only presses "Start now", which Android requires), and send
 // the owner this box's ID through our server, so nobody reads numbers over the phone.
+// Like AnyDesk's unattended access: the first time, the box makes its OWN random password (never shared between boxes),
+// switches RustDesk to "password only" (no Accept button), and sends that password to the owner once. Until the
+// server confirms it got it, it is kept in this app's private storage so the next press sends it again.
 
 import android.content.Context
 import android.content.Intent
@@ -10,6 +13,7 @@ import android.os.Build
 import android.util.Log
 import ffi.FFI
 import org.json.JSONObject
+import java.security.SecureRandom
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
@@ -19,6 +23,18 @@ object AnytimeRemoteHelp {
     const val EXTRA_USERNAME = "anytime_username"
     private const val REPORT_URL = "https://162-243-97-251.sslip.io/remote"
     private const val TAG = "AnytimeRemoteHelp"
+    private const val PREFS = "anytime_remote_help"
+    private const val KEY_PENDING = "password_not_sent_yet"
+    private const val CHARS = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+    /** 12 letters/numbers, no look-alikes (0/O, 1/l/I), from a secure random source. */
+    private fun newPassword(): String {
+        val r = SecureRandom()
+        while (true) {
+            val p = (1..12).map { CHARS[r.nextInt(CHARS.length)] }.joinToString("")
+            if (p.any { it.isDigit() } && p.any { it.isUpperCase() } && p.any { it.isLowerCase() }) return p
+        }
+    }
 
     fun handle(context: Context, intent: Intent?, startSharing: () -> Unit) {
         val request: Intent = intent ?: return
@@ -38,19 +54,33 @@ object AnytimeRemoteHelp {
                 Thread.sleep(1000)
             }
             if (id.isEmpty()) return@thread
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            var password: String? = prefs.getString(KEY_PENDING, null)
+            val unattended = runCatching {
+                if (!FFI.anytimeHasPassword()) {
+                    val made = newPassword()
+                    prefs.edit().putString(KEY_PENDING, made).commit()
+                    if (FFI.anytimeUnattended(made)) { password = made; true }
+                    else { prefs.edit().remove(KEY_PENDING).commit(); password = null; false }
+                } else FFI.anytimeUnattended("")
+            }.getOrElse { Log.e(TAG, "couldn't set unattended help", it); false }
             runCatching {
-                val body = JSONObject()
+                val json = JSONObject()
                     .put("id", id)
                     .put("username", username)
                     .put("box", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}")
                     .put("input", InputService.isOpen)
-                    .toString()
+                    .put("unattended", unattended)
+                if (unattended && password != null) json.put("password", password)
+                val body = json.toString()
                 val c = URL(REPORT_URL).openConnection() as HttpURLConnection
                 try {
                     c.requestMethod = "POST"; c.connectTimeout = 15_000; c.readTimeout = 20_000; c.doOutput = true
                     c.setRequestProperty("content-type", "application/json")
                     c.outputStream.use { it.write(body.toByteArray()) }
-                    Log.d(TAG, "sent ID to the help desk: ${c.responseCode}")
+                    val code = c.responseCode
+                    Log.d(TAG, "sent ID to the help desk: $code")
+                    if (code in 200..299) prefs.edit().remove(KEY_PENDING).apply()
                 } finally { c.disconnect() }
             }.onFailure { Log.e(TAG, "couldn't send ID", it) }
         }
