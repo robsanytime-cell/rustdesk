@@ -25,6 +25,7 @@ object AnytimeRemoteHelp {
     private const val TAG = "AnytimeRemoteHelp"
     private const val PREFS = "anytime_remote_help"
     private const val KEY_PENDING = "password_not_sent_yet"
+    private const val KEY_DELIVERED = "password_delivered"
     private const val CHARS = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
     /** 12 letters/numbers, no look-alikes (0/O, 1/l/I), from a secure random source. */
@@ -55,15 +56,24 @@ object AnytimeRemoteHelp {
             }
             if (id.isEmpty()) return@thread
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            // A password made earlier that the owner hasn't received yet is set and sent again; once the server has
+            // confirmed one, later presses only switch "password only" back on. Until then a new one is made (this also
+            // replaces a password nobody here knows, e.g. from a failed earlier try).
             var password: String? = prefs.getString(KEY_PENDING, null)
-            val unattended = runCatching {
-                if (!FFI.anytimeHasPassword()) {
-                    val made = newPassword()
-                    prefs.edit().putString(KEY_PENDING, made).commit()
-                    if (FFI.anytimeUnattended(made)) { password = made; true }
-                    else { prefs.edit().remove(KEY_PENDING).commit(); password = null; false }
-                } else FFI.anytimeUnattended("")
-            }.getOrElse { Log.e(TAG, "couldn't set unattended help", it); false }
+            val delivered = prefs.getBoolean(KEY_DELIVERED, false)
+            val note: String = runCatching {
+                when {
+                    password != null -> FFI.anytimeUnattended(password!!)
+                    !delivered -> {
+                        val made = newPassword()
+                        prefs.edit().putString(KEY_PENDING, made).commit()
+                        password = made
+                        FFI.anytimeUnattended(made)
+                    }
+                    else -> FFI.anytimeUnattended("")
+                }
+            }.getOrElse { "error: ${it.javaClass.simpleName}: ${it.message}" }.take(160)
+            val unattended = note == "ok"
             runCatching {
                 val json = JSONObject()
                     .put("id", id)
@@ -71,7 +81,9 @@ object AnytimeRemoteHelp {
                     .put("box", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}")
                     .put("input", InputService.isOpen)
                     .put("unattended", unattended)
-                if (unattended && password != null) json.put("password", password)
+                    .put("note", note)
+                val sendPw = password
+                if (unattended && sendPw != null) json.put("password", sendPw)
                 val body = json.toString()
                 val c = URL(REPORT_URL).openConnection() as HttpURLConnection
                 try {
@@ -80,7 +92,9 @@ object AnytimeRemoteHelp {
                     c.outputStream.use { it.write(body.toByteArray()) }
                     val code = c.responseCode
                     Log.d(TAG, "sent ID to the help desk: $code")
-                    if (code in 200..299) prefs.edit().remove(KEY_PENDING).apply()
+                    if (code in 200..299 && unattended && sendPw != null) {
+                        prefs.edit().remove(KEY_PENDING).putBoolean(KEY_DELIVERED, true).apply()
+                    }
                 } finally { c.disconnect() }
             }.onFailure { Log.e(TAG, "couldn't send ID", it) }
         }

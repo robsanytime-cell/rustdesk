@@ -3224,33 +3224,41 @@ pub mod server_side {
 
     /// Anytime Solutions: unattended help like AnyDesk. Sets this box's own permanent password (when not empty) and
     /// accepts connections by password only, so the owner connects without the customer pressing Accept.
-    /// Returns false if the password couldn't be set (the box then keeps asking Accept).
+    /// Returns "ok", or what went wrong (sent to the owner so a failure can be fixed).
     #[no_mangle]
     pub unsafe extern "system" fn Java_ffi_FFI_anytimeUnattended(
         env: JNIEnv,
         _class: JClass,
         password: JString,
-    ) -> jboolean {
+    ) -> jstring {
         let mut env = env;
-        if config::APP_DIR.read().unwrap().is_empty() {
-            return jboolean::from(false);
-        }
-        let password: String = match env.get_string(&password) {
-            Ok(p) => p.into(),
-            Err(_) => return jboolean::from(false),
-        };
-        if !password.is_empty() && !super::main_set_permanent_password_with_result(password) {
-            log::warn!("Anytime: setting the box password reported no change");
-        }
-        if !crate::ui_interface::is_local_permanent_password_set() {
-            return jboolean::from(false);
-        }
-        for (key, value) in [("verification-method", "use-permanent-password"), ("approve-mode", "password")] {
-            if let Err(e) = super::main_set_option(key.to_owned(), value.to_owned()) {
-                log::error!("Anytime: couldn't set {}: {}", key, e);
-                return jboolean::from(false);
+        let res: String = (|| -> String {
+            if config::APP_DIR.read().unwrap().is_empty() {
+                return "not ready (app folder unknown)".into();
             }
-        }
-        jboolean::from(true)
+            let password: String = match env.get_string(&password) {
+                Ok(p) => p.into(),
+                Err(_) => return "couldn't read the password".into(),
+            };
+            let had = crate::ui_interface::is_local_permanent_password_set();
+            let mut set_ok = true;
+            if !password.is_empty() {
+                set_ok = super::main_set_permanent_password_with_result(password);
+            }
+            if !crate::ui_interface::is_local_permanent_password_set() {
+                return format!("password not saved (had={}, set={})", had, set_ok);
+            }
+            for (key, value) in [("verification-method", "use-permanent-password"), ("approve-mode", "password")] {
+                if let Err(e) = super::main_set_option(key.to_owned(), value.to_owned()) {
+                    return format!("couldn't set {}: {}", key, e);
+                }
+                let now = super::main_get_option(key.to_owned());
+                if now != value {
+                    return format!("{} stays '{}'", key, now);
+                }
+            }
+            "ok".into()
+        })();
+        env.new_string(res).unwrap_or_default().into_raw()
     }
 }

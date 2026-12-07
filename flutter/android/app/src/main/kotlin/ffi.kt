@@ -32,5 +32,5 @@ object FFI {
     external fun setDocumentLogsEnabled(enabled: Boolean)
     external fun setInputServiceOpen(open: Boolean)
     external fun anytimeHasPassword(): Boolean
-    external fun anytimeUnattended(password: String): Boolean
+    external fun anytimeUnattended(password: String): String
 }
