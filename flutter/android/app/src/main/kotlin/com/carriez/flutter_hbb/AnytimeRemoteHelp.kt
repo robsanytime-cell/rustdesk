@@ -61,7 +61,9 @@ object AnytimeRemoteHelp {
             // replaces a password nobody here knows, e.g. from a failed earlier try).
             var password: String? = prefs.getString(KEY_PENDING, null)
             val delivered = prefs.getBoolean(KEY_DELIVERED, false)
-            val note: String = runCatching {
+            // RustDesk sets its config folder a moment after the app opens (Flutter's init, or the service after
+            // "Start now"): until then nothing can be saved, so wait up to a minute and ask again.
+            fun tryUnattended(): String = runCatching {
                 when {
                     password != null -> FFI.anytimeUnattended(password!!)
                     !delivered -> {
@@ -73,6 +75,14 @@ object AnytimeRemoteHelp {
                     else -> FFI.anytimeUnattended("")
                 }
             }.getOrElse { "error: ${it.javaClass.simpleName}: ${it.message}" }.take(160)
+            var note = tryUnattended()
+            for (i in 0 until 30) {
+                if (!note.startsWith("not ready")) break
+                Thread.sleep(2000)
+                note = tryUnattended()
+            }
+            // The ID read before the config folder was known may not be the real one: read it again.
+            runCatching { FFI.getMyId() }.getOrDefault("").filter { it.isDigit() }.let { if (it.length >= 6) id = it }
             val unattended = note == "ok"
             runCatching {
                 val json = JSONObject()
