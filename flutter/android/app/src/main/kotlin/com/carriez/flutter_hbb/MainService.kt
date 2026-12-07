@@ -129,7 +129,12 @@ class MainService : Service() {
                     }
                     if (authorized) {
                         if (!isFileTransfer && !isStart) {
-                            startCapture()
+                            // Anytime: someone connected but this box never gave screen sharing permission (the
+                            // "Start now" prompt was missed): ask for it now; capture starts as soon as it's granted.
+                            if (!startCapture() && mediaProjection == null) {
+                                anytimeCaptureWhenReady = true
+                                try { requestMediaProjection() } catch (e: Exception) { Log.e(logTag, "Anytime: couldn't ask Start now", e) }
+                            }
                         }
                         onClientAuthorizedNotification(id, type, username, peerId)
                     } else {
@@ -209,6 +214,7 @@ class MainService : Service() {
 
     // video
     private var mediaProjection: MediaProjection? = null
+    @Volatile private var anytimeCaptureWhenReady = false
     private var mediaProjectionCallback: MediaProjection.Callback? = null
     private var captureRestartPending = false
     private var captureRestartInVoiceCall = false
@@ -499,6 +505,9 @@ class MainService : Service() {
         if (restartCapture) {
             captureRestartPending = false
             startCapture(restartInVoiceCall)
+        } else if (anytimeCaptureWhenReady) {
+            anytimeCaptureWhenReady = false
+            startCapture()
         }
     }
 
