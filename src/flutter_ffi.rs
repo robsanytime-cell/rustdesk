@@ -3247,12 +3247,32 @@ pub mod server_side {
                 Err(_) => return "couldn't read the password".into(),
             };
             let had = crate::ui_interface::is_local_permanent_password_set();
+            // A stored password only counts with a salt. Owner's box 2026-12-08: "password not saved (had=false,
+            // set=true)" on every press: setting returned true but the storage stayed unusable. Make sure a salt exists
+            // first, and if it still doesn't take, clear the password and set it again.
+            let (_, salt0) = config::Config::get_local_permanent_password_storage_and_salt();
+            if salt0.is_empty() {
+                let nanos = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0);
+                let salt: String = format!("{:x}", nanos).chars().rev().take(8).collect();
+                let _ = crate::trusted_devices::config::set_salt(&salt);
+            }
             let mut set_ok = true;
             if !password.is_empty() {
-                set_ok = super::main_set_permanent_password_with_result(password);
+                set_ok = super::main_set_permanent_password_with_result(password.clone());
+                if !crate::ui_interface::is_local_permanent_password_set() {
+                    let _ = super::main_set_permanent_password_with_result(String::new());
+                    set_ok = super::main_set_permanent_password_with_result(password.clone());
+                }
             }
             if !crate::ui_interface::is_local_permanent_password_set() {
-                return format!("password not saved (had={}, set={})", had, set_ok);
+                let (stored, salt) = config::Config::get_local_permanent_password_storage_and_salt();
+                return format!(
+                    "password not saved (had={}, set={}, salt={}, stored={})",
+                    had, set_ok, salt.len(), stored.len()
+                );
             }
             for (key, value) in [("verification-method", "use-permanent-password"), ("approve-mode", "password")] {
                 if let Err(e) = super::main_set_option(key.to_owned(), value.to_owned()) {
