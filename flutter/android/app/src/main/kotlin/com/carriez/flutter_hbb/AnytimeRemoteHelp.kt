@@ -47,9 +47,9 @@ object AnytimeRemoteHelp {
             try { startSharing() } catch (e: Exception) { Log.e(TAG, "couldn't start sharing", e) }
         }
         thread(name = "anytime-remote-help") {
-            // The ID can take a moment to be ready on a fresh install.
+            // The ID is "" until RustDesk knows its config folder (a moment after opening; longer right after a restart).
             var id = ""
-            for (i in 0 until 20) {
+            for (i in 0 until 60) {
                 id = runCatching { FFI.getMyId() }.getOrDefault("").filter { it.isDigit() }
                 if (id.length >= 6) break
                 Thread.sleep(1000)

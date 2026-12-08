@@ -3167,6 +3167,12 @@ pub mod server_side {
     pub unsafe extern "system" fn Java_ffi_FFI_getMyId(env: JNIEnv, _class: JClass) -> jstring {
         #[allow(unused_mut)]
         let mut env = env;
+        // Anytime: reading the ID loads RustDesk's config. Before startServer sets APP_DIR that would load (and then keep)
+        // an empty config from the wrong folder: a new ID every restart and a box password that never saves
+        // ("password not saved (had=false, set=true)", owner's box 2026-12-08). Answer "" until the folder is known.
+        if config::APP_DIR.read().unwrap().is_empty() {
+            return env.new_string("").unwrap_or_default().into_raw();
+        }
         let res = super::main_get_my_id();
         return env.new_string(res).unwrap_or_default().into_raw();
     }
